@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: authentik
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io/background
+spec:
+  project: default
+  sources:
+    # Source 1: Your Git repo for values.yaml
+    - repoURL: https://github.com/andrew-stclair/argocd-gitops.git
+      targetRevision: master
+      ref: values
+    # Source 2: Official authentik Helm chart
+    - repoURL: https://charts.goauthentik.io
+      chart: authentik
+      targetRevision: 2026.11.0
+      helm:
+        releaseName: authentik
+        valueFiles:
+          - $values/configs/authentik/values.yaml
+    # Source 3: PreSync hook that generates the authentik-secrets Secret
+    - repoURL: https://github.com/andrew-stclair/argocd-gitops.git
+      targetRevision: master
+      path: manifests/authentik
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: authentik
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

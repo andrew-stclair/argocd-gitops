@@ -71,3 +71,17 @@ sudo rm /var/lib/rancher/k3s/server/manifests/argocd.yaml
 - Upgrading Argo CD: Edit `targetRevision: 10.20.12` in `apps/argocd.yaml`, commit, and push to `master`.
 - Changing Argo CD settings: Edit `configs/argocd/values.yaml`, commit, and push to `master`.
 - Adding new cluster apps: Create a new `Application` manifest inside `apps/` (and its values file under `configs/<app-name>/`), commit, and push. `root-app` will deploy it automatically.
+
+## authentik
+
+authentik is deployed by `apps/authentik.yaml` and served at https://auth.andrew-stclair.com through Traefik.
+
+The `authentik-secrets` Secret (namespace `authentik`) is generated automatically with random values by a PreSync hook Job (`manifests/authentik/secret-generator.yaml`) on first sync. An existing Secret is never overwritten. Do not delete it: that would lose the database password and the secret key.
+
+Retrieve the values:
+```bash
+kubectl -n authentik get secret authentik-secrets -o jsonpath="{.data.secret-key}" | base64 -d; echo
+kubectl -n authentik get secret authentik-secrets -o jsonpath="{.data.postgres-password}" | base64 -d; echo
+```
+
+On first visit, set the `akadmin` password at https://auth.andrew-stclair.com/if/flow/initial-setup/.
