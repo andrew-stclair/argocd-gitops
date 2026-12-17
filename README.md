@@ -1,1 +1,73 @@
 # argocd-gitops
+
+## Initial bootstrap
+
+### Step 1: Bootstrap Argo CD on Your Fresh k3s Cluster
+
+On the k3s server node, create `/var/lib/rancher/k3s/server/manifests/argocd.yaml` so k3s's built-in Helm controller performs the initial installation:
+
+```bash
+sudo tee /var/lib/rancher/k3s/server/manifests/argocd.yaml << 'EOF'
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argo-cd
+  namespace: kube-system
+spec:
+  repo: https://github.io
+  chart: argo-cd
+  version: 10.20.12
+  targetNamespace: argocd
+  valuesContent: |-
+    configs:
+      params:
+        server.insecure: true
+    server:
+      ingress:
+        enabled: true
+        ingressClassName: traefik
+        hostname: argocd.andrew-stclair.com
+EOF
+```
+
+Wait for all Argo CD pods to start and become ready:
+```bash
+kubectl wait --for=condition=Ready pods --all -n argocd --timeout=300s
+```
+
+(Optional) Retrieve the initial `admin` password if you want to log into the web UI:
+```bash
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo
+```
+
+### Step 2: Trigger the App-of-Apps Handover
+
+Apply `root-app.yaml` directly from the repository:
+```bash
+kubectl apply -f https://github.com/andrew-stclair/argocd-gitops/raw/refs/heads/master/bootstrap/root-app.yaml
+```
+
+Watch Argo CD discover `apps/argocd.yaml` and adopt the existing Helm release:
+```bash
+kubectl get applications -n argocd -w
+```
+
+Wait until both `root-app` and `argo-cd` show `SYNC STATUS: Synced` and `HEALTH STATUS: Healthy`. Press `Ctrl+C` to exit the watch.
+
+### Step 3: Remove the k3s Bootstrap Manifest
+
+Once Argo CD is managing itself (`Synced` and `Healthy`), remove the k3s bootstrap file so the k3s Helm controller no longer manages the release:
+```bash
+sudo rm /var/lib/rancher/k3s/server/manifests/argocd.yaml
+```
+
+### Step 4: Ongoing Day-2 Workflow
+
+- Upgrading Argo CD: Edit `targetRevision: 10.20.12` in `apps/argocd.yaml`, commit, and push to `master`.
+- Changing Argo CD settings: Edit `configs/argocd/values.yaml`, commit, and push to `master`.
+- Adding new cluster apps: Create a new `Application` manifest inside `apps/` (and its values file under `configs/<app-name>/`), commit, and push. `root-app` will deploy it automatically.
