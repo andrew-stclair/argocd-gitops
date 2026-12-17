@@ -107,11 +107,12 @@ Only if PostgreSQL has never initialized and authentik has never been used,
 generate a replacement for each empty key (run once per empty key):
 
 ```bash
-openssl rand -hex 32 | base64 | tr -d '\n'; echo
+openssl rand -hex 32 | tr -d '\n' | base64 | tr -d '\n'; echo
 ```
 
 Run `kubectl -n authentik edit secret authentik-secrets` and put each generated
-value under its corresponding key in `data`. Leave nonempty values unchanged.
+value under its corresponding key in `data`. The first `tr` removes the
+newline from the generated value before it is encoded. Leave nonempty values unchanged.
 Retry the authentik sync, then restart its server and worker Deployments if they
 were already running with empty values. If either PostgreSQL or authentik was
 previously initialized, do not rotate its credential this way: restore the
