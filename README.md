@@ -85,3 +85,34 @@ kubectl -n authentik get secret authentik-secrets -o jsonpath="{.data.postgres-p
 ```
 
 On first visit, set the `akadmin` password at https://auth.andrew-stclair.com/if/flow/initial-setup/.
+
+### Recovering empty authentik secrets
+
+An earlier secret-generator version could create empty values because its image
+did not include `openssl`. If the authentik PreSync hook reports missing or
+empty keys, inspect which keys are empty without displaying their values:
+
+```bash
+for key in secret-key postgres-password; do
+  if value="$(kubectl -n authentik get secret authentik-secrets -o "jsonpath={.data.$key}")"; then
+    if [ -n "$value" ]; then echo "$key: present"; else echo "$key: empty or missing"; fi
+  else
+    echo "Could not read authentik-secrets" >&2
+    break
+  fi
+done
+```
+
+Only if PostgreSQL has never initialized and authentik has never been used,
+generate a replacement for each empty key (run once per empty key):
+
+```bash
+openssl rand -hex 32 | base64 | tr -d '\n'; echo
+```
+
+Run `kubectl -n authentik edit secret authentik-secrets` and put each generated
+value under its corresponding key in `data`. Leave nonempty values unchanged.
+Retry the authentik sync, then restart its server and worker Deployments if they
+were already running with empty values. If either PostgreSQL or authentik was
+previously initialized, do not rotate its credential this way: restore the
+original value instead. Never delete the database PVC to recover a password.
