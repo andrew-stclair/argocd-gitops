@@ -13,6 +13,20 @@
 - The Helm chart repository is `https://argoproj.github.io/argo-helm`; the bootstrap example in `README.md` currently contains an outdated repository URL. The root Application is named `root-apps`.
 - The current values expose Argo CD through Traefik ingress and set `server.insecure: true`; account for the existing ingress/TLS setup before changing either setting.
 
+## Authentik and secrets
+
+- `apps/authentik.yaml` deploys the Authentik chart with `configs/authentik/values.yaml` and the PreSync secret generator in `manifests/authentik/`. The generator creates newline-free random values only when `authentik-secrets` does not exist; preserve existing values and the PostgreSQL PVC.
+- A recovered PostgreSQL password previously had a trailing newline: Authentik received it literally, but a `psql` test using `$(cat ...)` silently stripped it. Check exact Secret bytes without exposing them when diagnosing credential mismatches. Do not rotate the Authentik secret key or database credentials without a recovery plan.
+
+## Planned abcdesktop deployment
+
+- This is not yet implemented. The requested setup is an Argo CD-managed abcdesktop installation at `desktop.andrew-stclair.com`, with an Authentik application, access for all authenticated Authentik users, randomly generated secrets, and persistent MongoDB storage.
+- The cluster is internal to the home network, with DNS managed by UniFi and no external TLS terminator. The user requested cert-manager and a self-signed private CA until public certificates are available, and can install the CA on client devices. Ensure abcdesktop also trusts Authentik's certificate; do not disable TLS verification.
+- The upstream `abcdesktop` chart 4.5.2 uses Helm `lookup` and random values for MongoDB credentials. Argo CD renders with `helm template`, so the default chart can generate different credentials on every render. Arrange deterministic, persistent Secret management before deploying; never rotate MongoDB credentials independently of its database.
+- The chart's default configuration includes anonymous and test LDAP authentication. Disable these when configuring Authentik. Its `od_config` value is rendered into a ConfigMap, so do not put OIDC client secrets directly in Helm values or that ConfigMap; arrange a Secret-backed configuration instead.
+- Authentik blueprints can provision the application and OAuth provider and read secret values via `!Env` or `!File`. Verify the OAuth flow, private CA trust, DNS, secret lifecycle, and desktop login end to end; rendering manifests alone is insufficient. Offline cluster verification was requested because this workspace has no configured Kubernetes context.
+- References: [abcdesktop Helm chart](https://github.com/abcdesktopio/helm), [abcdesktop external authentication](https://www.abcdesktop.io/advanced/4.5/authentication/authexternal/), and [Authentik blueprints](https://docs.goauthentik.io/customize/blueprints/).
+
 ## Validation
 
 Render the Argo CD chart with the repository's values (update the version here when the chart is upgraded):
