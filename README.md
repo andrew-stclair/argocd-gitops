@@ -117,3 +117,114 @@ Retry the authentik sync, then restart its server and worker Deployments if they
 were already running with empty values. If either PostgreSQL or authentik was
 previously initialized, do not rotate its credential this way: restore the
 original value instead. Never delete the database PVC to recover a password.
+
+## Longhorn storage
+
+`apps/longhorn.yaml` installs Longhorn 1.12.2, which lists Kubernetes 1.37 as
+tested. Longhorn creates the default `longhorn` StorageClass with two replicas
+per volume on separate suitable nodes when possible. The default disk path is
+`/var/lib/longhorn` on each node. Replication consumes space on multiple nodes
+and is not a substitute for an off-cluster backup. The chart's default reclaim
+policy is `Delete`: deleting a PVC also deletes its Longhorn volume.
+
+Before pushing these changes to `master`, prepare every node where Longhorn
+components or workloads can run. On Debian 13, install iSCSI and the NFS
+client (needed for ReadWriteMany volumes and NFS backups):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y open-iscsi nfs-common
+sudo systemctl enable --now iscsid
+```
+
+Check that each node has a supported filesystem, mount propagation, sufficient
+free disk space and the other [Longhorn prerequisites](https://longhorn.io/docs/1.12.2/deploy/install/).
+At least two eligible nodes with enough capacity are needed for two replicas.
+Review Longhorn node and disk scheduling before relying on redundancy; the
+default disk uses the node's root filesystem unless a separate disk is mounted
+there. The Longhorn UI is not authenticated by default and is not exposed by
+this configuration.
+
+After pushing, check the Application and the Longhorn components:
+
+```bash
+kubectl -n argocd get application longhorn
+kubectl -n longhorn-system get pods
+kubectl -n longhorn-system get nodes.longhorn.io
+kubectl get storageclass
+```
+
+Once Longhorn is healthy and its StorageClass exists, clear the default
+status of the k3s `local-path` StorageClass, without removing its
+provisioner:
+
+```bash
+kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class=false --overwrite
+kubectl get storageclass
+```
+
+Confirm that `longhorn` is the only default. If another default exists, review
+its owner before removing its default annotation. While multiple defaults
+exist, Kubernetes selects the most recently created default for new PVCs with
+no StorageClass specified. K3s manages the local-storage addon and can restore
+its default annotation when reapplying its packaged manifest, such as after a
+k3s upgrade; check the StorageClasses and repeat the annotation command if
+needed. Do not disable the local-storage addon: existing local-path PVCs still
+depend on it. Changing the default does not migrate existing PVCs, including
+authentik's PostgreSQL data; migration requires a separate backup and restore.
+
+To check provisioning and replica placement, create a temporary PVC and pod
+using the default StorageClass. First ensure no resources named
+`longhorn-smoke-test` already exist in the `default` namespace:
+
+```bash
+kubectl create -f - <<'EOF'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: longhorn-smoke-test
+  namespace: default
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: longhorn-smoke-test
+  namespace: default
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: storage
+          mountPath: /data
+  volumes:
+    - name: storage
+      persistentVolumeClaim:
+        claimName: longhorn-smoke-test
+EOF
+kubectl -n default wait --for=condition=Ready pod/longhorn-smoke-test --timeout=300s
+kubectl -n default get pvc longhorn-smoke-test
+kubectl -n default exec longhorn-smoke-test -- sh -c 'echo longhorn-test > /data/test && cat /data/test'
+kubectl -n longhorn-system get volumes.longhorn.io
+kubectl -n longhorn-system get replicas.longhorn.io -o wide
+```
+
+Confirm the PVC uses `longhorn`, its Longhorn volume is healthy, and its two
+healthy replicas are on different nodes. Then remove only the test resources:
+
+```bash
+kubectl -n default delete pod longhorn-smoke-test
+kubectl -n default delete pvc longhorn-smoke-test
+```
+
+Removing the Longhorn Application does not automatically delete the release:
+it intentionally has no Argo CD resource finalizer to reduce the risk of
+accidentally deleting storage. Plan a separate data migration and uninstall
+before removing Longhorn resources or CRDs.
