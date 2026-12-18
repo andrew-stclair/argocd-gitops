@@ -20,7 +20,7 @@ spec:
         releaseName: authentik
         valueFiles:
           - $values/configs/authentik/values.yaml
-    # Source 3: PreSync hook that generates the authentik-secrets Secret
+    # Source 3: PreSync hooks for the Longhorn dependency and authentik-secrets
     - repoURL: https://github.com/andrew-stclair/argocd-gitops.git
       targetRevision: master
       path: manifests/authentik

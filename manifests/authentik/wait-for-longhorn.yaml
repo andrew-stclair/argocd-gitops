@@ -1,0 +1,67 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: authentik-wait-for-longhorn
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    resourceNames: ["longhorn"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: authentik-wait-for-longhorn
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: authentik-wait-for-longhorn
+subjects:
+  - kind: ServiceAccount
+    name: authentik-secret-generator
+    namespace: authentik
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: authentik-wait-for-longhorn
+  namespace: authentik
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      serviceAccountName: authentik-secret-generator
+      restartPolicy: OnFailure
+      containers:
+        - name: wait
+          image: alpine/k8s:1.33.4
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              while true; do
+                if status="$(kubectl -n argocd get application longhorn --ignore-not-found -o jsonpath='{.status.sync.status}{" "}{.status.health.status}')"; then
+                  if [ "$status" = "Synced Healthy" ]; then
+                    echo "Longhorn is Synced and Healthy"
+                    exit 0
+                  fi
+                  echo "Waiting for Longhorn to be Synced and Healthy (current: ${status:-not found})"
+                else
+                  echo "Could not read the Longhorn Application; retrying" >&2
+                fi
+                sleep 10
+              done
