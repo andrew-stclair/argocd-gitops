@@ -1,0 +1,11 @@
+persistence:
+  defaultClass: true
+  defaultClassReplicaCount: 2
+
+defaultSettings:
+  defaultReplicaCount:
+    v1: "2"
+    v2: "2"
+
+preUpgradeChecker:
+  jobEnabled: false
