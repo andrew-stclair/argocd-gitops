@@ -19,7 +19,7 @@ metadata:
   name: argo-cd
   namespace: kube-system
 spec:
-  repo: https://github.io
+  repo: https://argoproj.github.io/argo-helm
   chart: argo-cd
   version: 10.20.12
   targetNamespace: argocd
@@ -75,6 +75,12 @@ sudo rm /var/lib/rancher/k3s/server/manifests/argocd.yaml
 ## authentik
 
 authentik is deployed by `apps/authentik.yaml` and served at https://auth.andrew-stclair.com through Traefik.
+
+Before a normal authentik sync applies workloads, a PreSync Job waits until the
+`longhorn` Application in `argocd` is both Synced and Healthy. The sync remains
+waiting if Longhorn is missing or not ready. This does not stop existing
+authentik workloads if Longhorn later becomes unhealthy, and selective syncs
+do not run hooks.
 
 The `authentik-secrets` Secret (namespace `authentik`) is generated automatically with random values by a PreSync hook Job (`manifests/authentik/secret-generator.yaml`) on first sync. An existing Secret is never overwritten. Do not delete it: that would lose the database password and the secret key.
 
